@@ -17,13 +17,13 @@ func NewPostgresRepository(dsn string)(*PostgresRepository, error){
 
 	db, err := sql.Open("pgx", dsn)  // объект подключения
 	if err != nil{
-		return nil, fmt.Errorf("error to connect: %w", dsn)
+		return nil, fmt.Errorf("error to connect: %w", err)
 	}
 	
 	// .Open() не гарантитрует подключение. вызывается метод .Ping()
 	err = db.Ping() 
 	if err != nil{
-		return nil, fmt.Errorf("error ping: ", err)
+		return nil, fmt.Errorf("error ping: %w", err)
 	}
 
 	return &PostgresRepository{

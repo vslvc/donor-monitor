@@ -38,36 +38,90 @@ func updateAllCenters(
 		{"bloodspb26", "Saint-P", "https://yadonor.ru/reserve/spk1048"},
 		{"yadonor", "Saint-P", "https://yadonor.ru/reserve/yadonorspb"},	
 	}
-	
+
+	// Канал с заданиями для работников.
+	jobs := make(chan centerConfig, len(configs))
+
+	// Канал для результатов.
 	results := make(chan parseResult, len(configs))
+
+	// Максимальное количество работников.
+	workerCount := 3
+
+	if workerCount > len(configs) {
+		workerCount = len(configs)
+	}
+
 	var wg sync.WaitGroup
-	for _, cfg := range configs{
+
+	// Запускаем работников.
+	for i := 1; i <= workerCount; i++ {
 		wg.Add(1)
 
-		go func(cfg centerConfig){
+		go func(workerID int) {
 			defer wg.Done()
 
-			center, err := service.BuildCenter(
-				ctx,
-				cfg.Name,
-				cfg.City,
-				cfg.URL,
-				parser.YaDonor{},
-			)
+			// Работник получает задания из канала.
+			for cfg := range jobs {
 
-			if err != nil{
-				results <- parseResult{
-					err: fmt.Errorf("parse %s %w ", cfg.Name, err),
+				if ctx.Err() != nil {
+					return
 				}
-				return
+
+				log.Printf(
+					"Worker %d: parsing %s",
+					workerID,
+					cfg.Name,
+				)
+
+				center, err := service.BuildCenter(
+					ctx,
+					cfg.Name,
+					cfg.City,
+					cfg.URL,
+					parser.YaDonor{},
+				)
+
+				if err != nil {
+					results <- parseResult{
+						err: fmt.Errorf(
+							"parse %s: %w",
+							cfg.Name,
+							err,
+						),
+					}
+					continue
+				}
+
+				results <- parseResult{
+					center: center,
+				}
+
+				log.Printf(
+					"Worker %d: finished %s",
+					workerID,
+					cfg.Name,
+				)
 			}
-			results	<- parseResult{
-				center: center,
-			}
-		}(cfg)
+
+		}(i)
 	}
+
+	// Отправляем задания работникам.
+	for _, cfg := range configs {
+		jobs <- cfg
+	}
+
+	// Больше заданий не будет.
+	close(jobs)
+
+	// Ждём завершения всех работников.
 	wg.Wait()
+
+	// Больше результатов не будет.
 	close(results)
+
+	// Не начинаем сохранение, если контекст отменён.
 
 	if err := ctx.Err(); err != nil{
 		return fmt.Errorf("update canelled: %w ", err)

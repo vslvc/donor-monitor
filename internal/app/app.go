@@ -12,6 +12,10 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	"log"
+	"net/http"
+	"donor-monitor/internal/handler"
+	"errors"
 
 	"donor-monitor/internal/scheduler"
 )
@@ -165,12 +169,59 @@ func Run() error {
 	)
 	defer stop()
 
+	// первое обновление при зщапуске программы 
+	if err := updateAllCenters(ctx, repo); err != nil{
+		log.Printf("update error: %w", err)
+	}
+
+	// http server
+	server := &http.Server{
+		Addr:			":8989",
+		Handler:		handler.NewRouter(repo),
+		ReadHeaderTimeout: 	5*time.Second,
+	}
+
+	// error chanel http-server
+	serverErrors := make(chan error, 1)
+
+	// goroutine server
+	go func() {
+		log.Println("server started on :8989")
+		err := server.ListenAndServe()
+
+		if err != nil && !errors.Is(err, http.ErrServerClosed){
+			serverErrors <- err
+			stop()
+		}
+	}()
+	
+	// таймер работает в основной горутине
 	scheduler.Run(
 		ctx,
-		10*time.Second,
+		1000*time.Second,
 		func(jobCtx context.Context) error{
 			return updateAllCenters(jobCtx, repo)
-		})
+		},
+	)
+	// останавливаем сервер
+	shutdownCtx, cancel := context.WithTimeout(
+		context.Background(),
+		5*time.Second,
+	)
+	defer cancel()
+
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("shutdown HTTP server: %w", err)
+	}
+
+	// Проверяем, не завершился ли сервер с ошибкой.
+	select {
+	case err := <-serverErrors:
+		return fmt.Errorf("HTTP server: %w", err)
+	default:
+	}
+
+
 
 	fmt.Printf("\n===== GET CENTERS FROM DB =====\n")
 	centersFromDB, err := repo.GetCenters()
