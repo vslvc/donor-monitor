@@ -198,7 +198,7 @@ func Run() error {
 	// таймер работает в основной горутине
 	scheduler.Run(
 		ctx,
-		1000*time.Second,
+		1800*time.Second,
 		func(jobCtx context.Context) error{
 			return updateAllCenters(jobCtx, repo)
 		},

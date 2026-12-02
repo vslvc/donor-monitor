@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="Подготовка к донации: рекомендации Службы крови и удобный чек-лист.">
+  <title>Памятка донору — Donor Monitor</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <script>try { if (localStorage.getItem('donor-monitor-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch(e) {}</script>
+  <link rel="stylesheet" href="/style.css?v=20261203-pages1">
+  <script src="/pages.js?v=20261203-pages1" defer></script>
+</head>
+<body>
+  <a class="skip" href="#content">К содержимому</a>
+  <header class="topbar wrap">
+    <a class="brand" href="/" aria-label="Donor Monitor — на главную">
+      <svg viewBox="0 0 16 16" width="25" height="25" aria-hidden="true" fill="currentColor" shape-rendering="crispEdges"><path d="M7 1h2v2h2v3h2v3h1v3h-2v2H4v-2H2V9h1V6h2V3h2z"/><path fill="var(--bg)" opacity=".55" d="M5 8h1v3h2v1H5z"/></svg>
+      <span>donor<span class="brand-muted">monitor</span><span class="brand-dot">.</span></span>
+    </a>
+    <nav aria-label="Навигация"><a href="/">Центры</a><a href="/guide/" aria-current="page">Памятка донору</a><a href="/about/">О проекте</a></nav>
+    <button class="theme" id="theme" type="button" aria-label="Переключить тему" title="Переключить тему">
+      <svg class="moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M20.9 13.35A9 9 0 0 1 10.65 3.1a9 9 0 1 0 10.25 10.25Z"/></svg>
+      <svg class="sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg>
+      <span id="theme-label">Тёмная</span>
+    </button>
+  </header>
+  <main class="wrap page-main" id="content">
+    
+<section class="page-hero" aria-labelledby="page-title">
+  <div class="page-hero-copy">
+    <p class="eyebrow"><span class="index">02 /</span> ПОЛЕЗНО ЗНАТЬ <span class="small-separator"></span> ДОНОРСТВО</p>
+    <h1 id="page-title">Памятка<br>донору<span class="hero-dot">.</span></h1>
+    <p class="page-lead">Короткий маршрут перед донацией: что проверить заранее, как подготовиться и что делать после. За точными требованиями всегда обращайтесь в выбранный центр.</p>
+    <a class="hero-link" href="/#centers">Найти центр <span aria-hidden="true">↗</span></a>
+  </div>
+  <div class="page-hero-visual" aria-hidden="true">
+    <span class="visual-overline">PRE-DONATION / CHECKLIST</span>
+    <div class="page-symbol">+</div>
+    <div class="visual-list"><span>01 — ПЛАН</span><span>02 — ПОДГОТОВКА</span><span>03 — ДОНАЦИЯ</span></div>
+    <span class="visual-meta">GUIDE / SPB</span>
+  </div>
+</section>
+
+<section class="page-section" aria-labelledby="steps-title">
+  <div class="section-heading"><div><p class="eyebrow"><span class="index">01 /</span> ОСНОВНОЕ</p><h2 id="steps-title">До и после донации</h2></div><p class="result-count">4 шага</p></div>
+  <div class="info-grid">
+    <article class="info-tile"><span class="tile-index">01 / ПЛАНИРОВАНИЕ</span><h3>Уточните правила центра</h3><p>Проверьте адрес, часы приёма, необходимость записи и актуальную потребность в вашей группе крови. Светофор не гарантирует, что вас примут без записи.</p></article>
+    <article class="info-tile"><span class="tile-index">02 / ДОПУСК</span><h3>Проверьте противопоказания</h3><p>Перед визитом ознакомьтесь с официальным перечнем постоянных и временных противопоказаний. Окончательное решение о допуске принимает медицинский специалист центра.</p><a class="text-link" href="https://yadonor.ru/donorstvo/become/contraindications" target="_blank" rel="noopener noreferrer">Противопоказания ↗</a></article>
+    <article class="info-tile"><span class="tile-index">03 / ПОДГОТОВКА</span><h3>Сон, питание, документы</h3><p>Не приходите натощак. Накануне и в день сдачи соблюдайте донорскую диету и избегайте недосыпа. Возьмите оригинал паспорта и СНИЛС; при необходимости уточните список документов в центре.</p><a class="text-link" href="https://yadonor.ru/donorstvo/become/recommendations" target="_blank" rel="noopener noreferrer">Рекомендации Службы крови ↗</a></article>
+    <article class="info-tile"><span class="tile-index">04 / ПОСЛЕ ДОНАЦИИ</span><h3>Дайте себе восстановиться</h3><p>Следуйте инструкциям медперсонала, питайтесь регулярно, пейте достаточно жидкости и избегайте тяжёлых нагрузок в день процедуры. Если почувствовали слабость — сразу сообщите сотрудникам.</p></article>
+  </div>
+</section>
+
+<section class="page-section" aria-labelledby="check-title">
+  <div class="section-heading"><div><p class="eyebrow"><span class="index">02 /</span> ПЕРЕД ВЫХОДОМ</p><h2 id="check-title">Личный чек-лист</h2></div><p class="result-count" id="check-progress" aria-live="polite">0 / 4</p></div>
+  <div class="check-panel">
+    <div class="check-description"><h3>Всё готово?</h3><p>Отмечай пункты по мере подготовки. Галочки сохраняются только до перезагрузки страницы.</p></div>
+    <div class="check-items" id="guide-checklist">
+      <label class="check-item"><input type="checkbox"><span>Проверил(а) график и запись в центре</span></label>
+      <label class="check-item"><input type="checkbox"><span>Ознакомился(лась) с противопоказаниями</span></label>
+      <label class="check-item"><input type="checkbox"><span>Соблюдаю рекомендации по подготовке</span></label>
+      <label class="check-item"><input type="checkbox"><span>Подготовил(а) паспорт и СНИЛС</span></label>
+    </div>
+    <div class="check-track" aria-hidden="true"><div class="check-fill" id="check-fill"></div></div>
+  </div>
+</section>
+
+<section class="page-section" aria-labelledby="faq-title">
+  <div class="section-heading"><div><p class="eyebrow"><span class="index">03 /</span> КОРОТКО</p><h2 id="faq-title">Частые вопросы</h2></div></div>
+  <div class="faq-list">
+    <details><summary>Можно ли идти сдавать кровь натощак?<span aria-hidden="true">+</span></summary><p>Нет, Служба крови рекомендует лёгкий завтрак из разрешённых продуктов и напитков. Подробный перечень — в официальных рекомендациях.</p></details>
+    <details><summary>Красный светофор означает, что меня точно примут?<span aria-hidden="true">+</span></summary><p>Нет. Цвет показывает опубликованную потребность в компонентах крови. Доступность записи, требования и допуск необходимо уточнить в центре.</p></details>
+    <details><summary>Где посмотреть полный список ограничений?<span aria-hidden="true">+</span></summary><p>На сайте Службы крови опубликован <a href="https://yadonor.ru/donorstvo/become/contraindications" target="_blank" rel="noopener noreferrer">перечень противопоказаний ↗</a>. Если есть вопросы по здоровью или лекарствам, заранее уточните их у сотрудников центра.</p></details>
+  </div>
+</section>
+
+<aside class="source-panel"><div><p class="eyebrow"><span class="index">ИСТОЧНИК /</span> СЛУЖБА КРОВИ</p><h3>Уточняйте актуальные правила</h3><p>Эта страница — краткая памятка, а не медицинское заключение. Требования зависят от вида донации и состояния здоровья, поэтому приоритет у официальных рекомендаций и специалистов центра.</p></div><a class="hero-link" href="https://yadonor.ru/donorstvo/become/recommendations" target="_blank" rel="noopener noreferrer">Официальные рекомендации <span aria-hidden="true">↗</span></a></aside>
+
+    <footer class="footer page-footer">
+      <div><p class="eyebrow"><span class="index">DONOR MONITOR /</span> САНКТ-ПЕТЕРБУРГ</p><strong>donormonitor.</strong><p>Независимый информационный проект. Перед донацией уточняйте правила и приём доноров непосредственно в центре крови.</p></div>
+      <div class="footer-meta"><a href="/">Главная ↗</a><a href="/guide/">Памятка донору ↗</a><a href="/about/">О проекте ↗</a></div>
+    </footer>
+  </main>
+</body>
+</html>

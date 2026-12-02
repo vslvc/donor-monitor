@@ -1,381 +1,284 @@
-"use strict";
-
-// Donor Monitor — без библиотек. API: /api/centers и /api/centers/{id}/latest.
-const REFRESH_INTERVAL_MS = 60_000;
-const REQUEST_TIMEOUT_MS = 15_000;
-const GROUPS = ["0+", "0-", "A+", "A-", "B+", "B-", "AB+", "AB-"];
-const COLORS = {red: "Красный", yellow: "Жёлтый", green: "Зелёный"};
-
-const state = {
-  centers: [], initialized: false, refreshing: false, pageError: null,
-  search: "", group: "all", color: "all", sort: "name", lastFetch: null, changed: new Map(),
-};
-
-const ui = {
-  grid: document.getElementById("centersGrid"),
-  count: document.getElementById("resultCount"),
-  search: document.getElementById("searchInput"),
-  group: document.getElementById("groupFilter"),
-  color: document.getElementById("colorFilter"),
-  sort: document.getElementById("sortFilter"),
-  reset: document.getElementById("resetFilters"),
-  theme: document.getElementById("themeButton"),
-  connection: document.getElementById("connectionStatus"),
-  connectionText: document.getElementById("connectionText"),
-  metricCenters: document.getElementById("metricCenters"),
-  metricStatuses: document.getElementById("metricStatuses"),
-  metricRed: document.getElementById("metricRed"),
-  metricUpdated: document.getElementById("metricUpdated"),
-  metricUpdatedDate: document.getElementById("metricUpdatedDate"),
-  toast: document.getElementById("toast"),
-};
-
-function el(tag, className = "", text = null) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== null) node.textContent = text;
-  return node;
-}
-
-function svgIcon(name) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.7");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  const paths = {
-    external: ["M14 4h6v6", "M20 4l-9 9", "M20 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h6"],
-    pin: ["M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z", "M12 10a2.5 2.5 0 1 0 0 .01Z"],
-    clock: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18", "M12 7v5l3 2"],
-  };
-  for (const d of paths[name] || []) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", d);
-    svg.append(path);
-  }
-  return svg;
-}
-
-function parseDate(value) {
-  if (typeof value !== "string") return null;
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
-
-// Время показываем в МСК, поскольку источники — донорские центры Санкт-Петербурга.
-const mskDate = new Intl.DateTimeFormat("ru-RU", {
-  day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Europe/Moscow"
-});
-const mskTime = new Intl.DateTimeFormat("ru-RU", {
-  hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Europe/Moscow"
-});
-function latestCheck(center) {
-  const times = (center.statuses || []).map(s => parseDate(s.checked_at)?.getTime()).filter(t => t != null);
-  return times.length ? new Date(Math.max(...times)) : null;
-}
-function ageText(date) {
-  if (!date) return "Нет данных";
-  const minutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60_000));
-  if (minutes < 2) return "Только что";
-  if (minutes < 60) return `${minutes} мин назад`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} ч назад`;
-  return `${Math.floor(hours / 24)} дн назад`;
-}
-function safeURL(raw) {
-  try {
-    const u = new URL(String(raw));
-    return u.protocol === "https:" || u.protocol === "http:" ? u.href : null;
-  } catch { return null; }
-}
-
-let toastTimer;
-function toast(message) {
-  ui.toast.textContent = message;
-  ui.toast.classList.add("is-visible");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => ui.toast.classList.remove("is-visible"), 3500);
-}
-function updateConnection() {
-  if (state.refreshing) {
-    ui.connection.dataset.state = "loading";
-    ui.connectionText.textContent = "Синхронизация...";
-  } else if (state.pageError || !state.centers.some(c => Array.isArray(c.statuses) && c.statuses.length)) {
-    ui.connection.dataset.state = "error";
-    ui.connectionText.textContent = "Нет актуального ответа";
-  } else {
-    const failed = state.centers.some(c => c.error);
-    ui.connection.dataset.state = failed ? "error" : "online";
-    ui.connectionText.textContent = failed ? "Часть данных недоступна" : "Данные загружены";
-  }
-  if (ui.refresh) {
-    ui.refresh.disabled = state.refreshing;
-    ui.refresh.classList.toggle("is-loading", state.refreshing);
-  }
-  ui.grid.setAttribute("aria-busy", String(state.refreshing));
-}
-function updateMetrics() {
-  const allStatuses = state.centers.flatMap(c => Array.isArray(c.statuses) ? c.statuses : []);
-  ui.metricCenters.textContent = state.initialized ? state.centers.length.toLocaleString("ru-RU") : "—";
-  ui.metricStatuses.textContent = state.initialized ? allStatuses.length.toLocaleString("ru-RU") : "—";
-  ui.metricRed.textContent = state.initialized ? allStatuses.filter(s => s.color === "red").length.toLocaleString("ru-RU") : "—";
-  const dates = state.centers.map(latestCheck).filter(Boolean);
-  const latest = dates.length ? new Date(Math.max(...dates.map(d => d.getTime()))) : null;
-  ui.metricUpdated.textContent = latest ? mskTime.format(latest) : "—";
-  ui.metricUpdatedDate.textContent = latest ? new Intl.DateTimeFormat("ru-RU", {day:"2-digit",month:"2-digit",year:"numeric",timeZone:"Europe/Moscow"}).format(latest) + " · МСК" : "Московское время";
-  ui.metricUpdated.title = latest ? `${mskDate.format(latest)} МСК` : "Нет сохранённых проверок";
-}
-
-function loadingBlock() {
-  const box = el("div", "loading-block");
-  box.setAttribute("role", "status");
-  const dots = el("div", "loading-dots");
-  dots.setAttribute("aria-hidden", "true");
-  for (let i=0; i<3; i++) dots.append(el("i"));
-  box.append(dots, el("span", "", "Загрузка данных…"));
-  return box;
-}
-function createStatusTile(status, centerId) {
-  const color = Object.hasOwn(COLORS, status.color) ? status.color : "unknown";
-  const tile = el("div", "status-tile");
-  tile.dataset.color = color;
-  if (state.changed.get(String(centerId))?.has(status.blood_group)) tile.classList.add("is-changed");
-  const group = String(status.blood_group ?? "?");
-  const dimGroup = state.group !== "all" && group !== state.group;
-  const dimColor = state.color !== "all" && color !== state.color;
-  tile.classList.toggle("is-dimmed", dimGroup || dimColor);
-  tile.classList.toggle("is-highlighted", state.group !== "all" && group === state.group && !dimColor);
-  tile.title = `${group} — ${COLORS[color] || "Неизвестный цвет"}`;
-  const top = el("div", "status-tile__top");
-  const groupLine = el("div", "status-tile__group-line");
-  const dot = el("span", "status-tile__dot");
-  dot.setAttribute("aria-hidden", "true");
-  groupLine.append(el("strong", "status-tile__group", group), dot);
-  top.append(groupLine);
-  tile.append(top);
-  return tile;
-}
-function createCard(center) {
-  const card = el("article", "center-card");
-  card.dataset.centerId = String(center.id);
-  const top = el("div", "card-topline");
-  top.append(el("span", "card-number", `${String(center.id).padStart(2, "0")} / Центр`));
-  const url = safeURL(center.url);
-  if (url) {
-    const source = el("a", "card-source", "Сайт центра");
-    source.href = url;
-    source.target = "_blank";
-    source.rel = "noopener noreferrer";
-    source.append(svgIcon("external"));
-    top.append(source);
-  }
-  card.append(top, el("h3", "center-title", String(center.name || "Без названия")));
-  const city = el("div", "card-location");
-  city.append(svgIcon("pin"), el("span", "", String(center.city || "Город не указан")));
-  card.append(city, el("div", "card-divider"));
-
-  const statusHeading = el("div", "card-status-heading");
-  statusHeading.append(el("span", "card-status-title", "Группы крови"));
-
-  card.append(statusHeading);
-
-  if (center.loading && !center.statuses) {
-    card.append(loadingBlock());
-  } else if (Array.isArray(center.statuses) && center.statuses.length) {
-    const grid = el("div", "status-grid");
-    const byGroup = new Map(center.statuses.map(status => [status.blood_group, status]));
-    for (const group of GROUPS) grid.append(createStatusTile(byGroup.get(group) || {blood_group: group, color: "unknown"}, center.id));
-    for (const status of center.statuses) if (!GROUPS.includes(status.blood_group)) grid.append(createStatusTile(status, center.id));
-    card.append(grid);
-  } else {
-    const message = el("div", "card-error");
-    message.append(el("strong", "", "Нет данных о светофоре"));
-    message.append(el("span", "", center.error ? "Не удалось получить статусы из API." : "Для центра ещё нет успешной проверки."));
-    card.append(message);
-  }
-
-  const bottom = el("div", "card-bottom");
-  const checked = latestCheck(center);
-  const checkedEl = el("div", "card-checked");
-  checkedEl.append(svgIcon("clock"), el("span", "", checked ? `Проверено: ${mskDate.format(checked)} МСК` : "Нет успешной проверки"));
-  bottom.append(checkedEl);
-  const age = el("span", "card-age", ageText(checked));
-  const stale = checked && Date.now() - checked.getTime() > 12 * 60 * 60_000;
-  age.classList.toggle("is-stale", Boolean(stale));
-  bottom.append(age);
-  card.append(bottom);
-  if (center.error && checked) card.append(el("p", "card-warning card-warning--error", "Не удалось обновить данные. Показана последняя доступная проверка."));
-  else if (stale) card.append(el("p", "card-warning", "Последняя проверка была более 12 часов назад — данные могли устареть."));
-  return card;
-}
-function filteredCenters() {
-  const term = state.search.toLocaleLowerCase("ru-RU");
-  return state.centers.filter(c => {
-    const searchable = `${c.name || ""} ${c.city || ""}`.toLocaleLowerCase("ru-RU");
-    if (!searchable.includes(term)) return false;
-    const statuses = c.statuses || [];
-    if (state.color !== "all") {
-      const matches = statuses.some(s => s.color === state.color && (state.group === "all" || s.blood_group === state.group));
-      if (!matches) return false;
-    }
-    if (state.group !== "all" && !statuses.some(s => s.blood_group === state.group) && !c.loading) return false;
-    return true;
-  }).sort((a, b) => {
-    if (state.sort === "latest") return (latestCheck(b)?.getTime() || 0) - (latestCheck(a)?.getTime() || 0) || String(a.name).localeCompare(String(b.name), "ru");
-    return String(a.name).localeCompare(String(b.name), "ru");
+(() => {
+  'use strict';
+  const GROUPS = ['0+', 'A+', 'B+', 'AB+', '0-', 'A-', 'B-', 'AB-'];
+  const REFRESH_INTERVAL_MS = 60_000;
+  const REQUEST_TIMEOUT_MS = 15_000;
+  const STALE_THRESHOLD_MS = 12 * 60 * 60 * 1000;
+  const SIGNALS = Object.freeze({
+    red: { label: 'Высокая потребность в крови', short: 'Высокая' },
+    yellow: { label: 'Есть потребность в пополнении запасов', short: 'Нужна' },
+    green: { label: 'Запас достаточный', short: 'Запас' },
+    unknown: { label: 'Нет данных', short: 'Нет данных' }
   });
-}
-function renderCards() {
-  if (!state.initialized && !state.pageError) {
-    ui.grid.replaceChildren(loadingBlock());
-    ui.count.textContent = "—";
-    return;
-  }
-  if (state.pageError && !state.centers.length) {
-    const box = el("div", "page-error");
-    box.append(el("h3", "", "Не удалось загрузить центры"), el("p", "", "Проверь, что Go-сервер запущен, и попробуй снова."));
-    const button = el("button", "", "Повторить попытку");
-    button.type = "button";
-    button.addEventListener("click", () => loadData(true));
-    box.append(button);
-    ui.grid.replaceChildren(box);
-    ui.count.textContent = "0";
-    return;
-  }
-  const items = filteredCenters();
-  ui.count.textContent = String(items.length);
-  if (!items.length) {
-    const box = el("div", "empty-state");
-    box.append(el("h3", "", state.centers.length ? "Ничего не найдено" : "Нет центров"), el("p", "", state.centers.length ? "Попробуй изменить группу крови, цвет или поисковый запрос." : "В источнике пока нет центров для отображения."));
-    ui.grid.replaceChildren(box);
-    return;
-  }
-  const previousIds = new Set([...ui.grid.querySelectorAll(".center-card")].map(card => card.dataset.centerId));
-  const cards = items.map(createCard);
-  for (const card of cards) if (!previousIds.has(card.dataset.centerId)) card.classList.add("is-entering");
-  ui.grid.replaceChildren(...cards);
-}
+  const $ = id => document.getElementById(id);
+  const ui = { list: $('center-list'), message: $('global-message'), count: $('result-count'), search: $('search'), group: $('group'), color: $('color'), sort: $('sort'), filters: $('filters'), connection: $('connection'), pulse: $('status-pulse') };
+  const formatter = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  let centers = [], hasData = false, inFlight = false, lastRequestAt = null, globalError = null, refreshTimer = null;
 
-async function getJSON(url) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  try {
-    const response = await fetch(url, {signal: controller.signal, cache: "no-store"});
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.json();
-  } finally { clearTimeout(timeout); }
-}
-
-async function loadData(manual = false) {
-  if (state.refreshing) return;
-  state.refreshing = true;
-  state.pageError = null;
-  state.changed.clear();
-  updateConnection();
-  renderCards();
-  try {
-    const centers = await getJSON("/api/centers");
-    if (!Array.isArray(centers)) throw new Error("Некорректный формат ответа /api/centers");
-    const previous = new Map(state.centers.map(c => [String(c.id), c]));
-    state.centers = centers.map(raw => {
-      const old = previous.get(String(raw.id));
-      return {...raw, statuses: old?.statuses || null, error: null, loading: !old?.statuses};
-    });
-    state.initialized = true;
-    renderCards();
-    updateMetrics();
-
-    await Promise.all(state.centers.map(async center => {
-      try {
-        const statuses = await getJSON(`/api/centers/${encodeURIComponent(center.id)}/latest`);
-        if (!Array.isArray(statuses)) throw new Error("Неверный формат статусов");
-        if (Array.isArray(center.statuses)) {
-          const before = new Map(center.statuses.map(s => [s.blood_group, s.color]));
-          const after = new Map(statuses.map(s => [s.blood_group, s.color]));
-          const changes = new Set([...new Set([...before.keys(), ...after.keys()])].filter(group => before.get(group) !== after.get(group)));
-          if (changes.size) state.changed.set(String(center.id), changes);
-        }
-        center.statuses = statuses;
-        center.error = null;
-      } catch (error) {
-        center.error = error instanceof Error ? error.message : "Ошибка запроса";
-      } finally {
-        center.loading = false;
-        // Render once after all responses to avoid replaying change animations.
-        updateMetrics();
+  function text(value, fallback = '') { return typeof value === 'string' && value.trim() ? value.trim() : fallback; }
+  function object(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
+  function color(value) { return value === 'red' || value === 'yellow' || value === 'green' ? value : 'unknown'; }
+  function timestamp(value) {
+    if (typeof value !== 'string') return null;
+    // Go RFC3339 timestamps; an explicit offset prevents browser-local interpretation.
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.exec(value);
+    if (!m) return null;
+    const [, y, mo, d, h, mi, s] = m.map(Number);
+    const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+    const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (mo < 1 || mo > 12 || d < 1 || d > days[mo - 1] || h > 23 || mi > 59 || s > 59) return null;
+    const n = Date.parse(value);
+    return Number.isFinite(n) ? n : null;
+  }
+  function latest(statuses) {
+    let max = null;
+    for (const status of statuses) {
+      const n = timestamp(status?.checked_at);
+      if (n !== null && (max === null || n > max)) max = n;
+    }
+    return max;
+  }
+  function dateLabel(value) { return value === null ? 'Нет данных' : `${formatter.format(value)} МСК`; }
+  function validId(id) { return (typeof id === 'string' && id.trim() !== '') || (typeof id === 'number' && Number.isFinite(id)); }
+  function safeUrl(value) {
+    if (typeof value !== 'string' || !value.trim()) return null;
+    try {
+      const url = new URL(value);
+      return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password ? url.href : null;
+    } catch { return null; }
+  }
+  function el(tag, className = '', content) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (content !== undefined) node.textContent = content;
+    return node;
+  }
+  function normalizeError(error) { return error instanceof Error ? error.message : 'Неизвестная ошибка'; }
+  async function getJSON(url) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const response = await fetch(url, { method: 'GET', cache: 'no-store', signal: controller.signal, headers: { Accept: 'application/json' } });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      let data;
+      try { data = await response.json(); } catch (error) {
+        if (controller.signal.aborted) throw error;
+        throw new Error('Некорректный JSON');
       }
-    }));
-
-    state.lastFetch = new Date();
-    const failedCount = state.centers.filter(c => c.error).length;
-    if (manual) toast(failedCount ? `Обновлено. Не ответили центры: ${failedCount}` : "Данные успешно обновлены");
-  } catch (error) {
-    state.pageError = error instanceof Error ? error.message : "Ошибка сети";
-    if (manual) toast("Не удалось обновить список центров");
-  } finally {
-    state.refreshing = false;
-    renderCards();
-    state.changed.clear();
-    updateMetrics();
-    updateConnection();
+      if (!Array.isArray(data)) throw new Error('API вернул не массив');
+      return data;
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error('Превышено время ожидания (15 с)');
+      if (error instanceof TypeError) throw new Error('Нет соединения с API');
+      throw error;
+    } finally { clearTimeout(timer); }
   }
-}
+  function makeCenter(raw, previous, statuses, error) {
+    const records = statuses === null ? (previous?.statuses ?? []) : statuses;
+    // Keep every received record for statistics. Select the most recent record per group for display.
+    const byGroup = new Map();
+    for (const record of records) {
+      if (!object(record) || !GROUPS.includes(record.blood_group)) continue;
+      const old = byGroup.get(record.blood_group);
+      const a = timestamp(record.checked_at), b = timestamp(old?.checked_at);
+      if (!old || (a !== null && (b === null || a >= b)) || (a === null && b === null)) byGroup.set(record.blood_group, record);
+    }
+    return { id: raw.id, name: text(raw.name, 'Название не указано'), city: text(raw.city, 'Город не указан'), url: safeUrl(raw.url), statuses: records, byGroup, checkedAt: latest(records), error, retained: statuses === null && !!previous?.hasStatuses, hasStatuses: statuses !== null || !!previous?.hasStatuses };
+  }
+  async function update() {
+    if (inFlight) return;
+    inFlight = true;
+    lastRequestAt = Date.now();
+    if (!hasData && !globalError) ui.list.setAttribute('aria-busy', 'true');
+    try {
+      const rows = await getJSON('/api/centers');
+      const previous = new Map(centers.filter(c => validId(c.id)).map(c => [String(c.id), c]));
+      const next = await Promise.all(rows.map(async value => {
+        const raw = object(value) ? value : {};
+        if (!validId(raw.id)) return makeCenter(raw, null, null, 'Отсутствует корректный идентификатор центра');
+        const old = previous.get(String(raw.id));
+        try {
+          const statuses = await getJSON(`/api/centers/${encodeURIComponent(raw.id)}/latest`);
+          return makeCenter(raw, old, statuses, null);
+        } catch (error) { return makeCenter(raw, old, null, normalizeError(error)); }
+      }));
+      centers = next;
+      hasData = true;
+      globalError = null;
+    } catch (error) { globalError = normalizeError(error); }
+    finally {
+      inFlight = false;
+      ui.list.setAttribute('aria-busy', 'false');
+      render();
+      scheduleRefresh();
+    }
+  }
+  function summary() {
+    let records = 0, red = 0, max = null, failed = 0;
+    for (const center of centers) {
+      records += center.statuses.length;
+      red += center.statuses.filter(record => record?.color === 'red').length;
+      if (center.checkedAt !== null && (max === null || center.checkedAt > max)) max = center.checkedAt;
+      if (center.error) failed++;
+    }
+    $('total-centers').textContent = hasData ? centers.length : '—';
+    $('total-statuses').textContent = hasData ? records : '—';
+    $('total-red').textContent = hasData ? red : '—';
+    $('last-check').textContent = hasData ? dateLabel(max) : '—';
+    if (globalError) {
+      ui.pulse.dataset.state = 'error';
+      ui.connection.textContent = 'Ошибка API';
+      ui.message.textContent = `Не удалось получить список центров: ${globalError}.${hasData ? ' Показаны последние доступные данные.' : ' Автоматически повторим запрос.'}`;
+    } else if (failed) {
+      ui.pulse.dataset.state = 'error';
+      ui.connection.textContent = 'Часть запросов не выполнена';
+      ui.message.textContent = `Не удалось получить статусы для ${failed} из ${centers.length} центров. Последние доступные данные сохранены, если они были получены ранее.`;
+    } else if (hasData) {
+      ui.pulse.dataset.state = 'ok';
+      ui.connection.textContent = 'Данные получены';
+      ui.message.textContent = '';
+    } else {
+      ui.pulse.dataset.state = 'loading';
+      ui.connection.textContent = 'Загрузка данных';
+      ui.message.textContent = '';
+    }
+    ui.message.hidden = !ui.message.textContent;
+  }
+  function filtered() {
+    const query = ui.search.value.trim().toLocaleLowerCase('ru');
+    const group = ui.group.value, signal = ui.color.value;
+    return centers.filter(center => {
+      if (query && !`${center.name} ${center.city}`.toLocaleLowerCase('ru').includes(query)) return false;
+      if (!group && !signal) return true;
+      return center.statuses.some(record => object(record) && GROUPS.includes(record.blood_group) && (!group || record.blood_group === group) && (!signal || color(record.color) === signal));
+    }).sort((a, b) => {
+      if (ui.sort.value === 'latest') {
+        const diff = (b.checkedAt ?? -Infinity) - (a.checkedAt ?? -Infinity);
+        if (diff) return diff;
+      }
+      return a.name.localeCompare(b.name, 'ru', { sensitivity: 'base', numeric: true });
+    });
+  }
+  function makeAddressPicker(address) {
+    const picker = el('details', 'map-picker');
+    const trigger = el('summary', 'center-city map-trigger', `⌖  ${address}  ↗`);
+    trigger.setAttribute('aria-label', `Адрес: ${address}. Выбрать карту`);
 
-function syncThemeColor() {
-  const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg);
-}
-function setTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  ui.theme.setAttribute("aria-label", theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему");
-  syncThemeColor();
-  try { localStorage.setItem("donor-monitor-theme", theme); } catch {}
-}
-setTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
-ui.theme.addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
-document.addEventListener("keydown", event => {
-  const target = event.target;
-  if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && !target?.closest?.("input, textarea, select, [contenteditable], [role=textbox]")) {
+    const options = el('div', 'map-options');
+    options.append(el('span', 'map-options-title', 'ОТКРЫТЬ НА КАРТЕ'));
+
+    // Center addresses may omit the city. Add it to improve map-search results.
+    const query = /санкт[- ]петербург|спб/i.test(address)
+      ? address
+      : `Санкт-Петербург, ${address}`;
+    for (const [label, url] of [
+      ['2ГИС', `https://2gis.ru/spb/search/${encodeURIComponent(query)}`],
+      ['Яндекс Карты', `https://yandex.ru/maps/?text=${encodeURIComponent(query)}`]
+    ]) {
+      const link = el('a', 'map-option', label);
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.setAttribute('aria-label', `${label}: ${address} (новая вкладка)`);
+      options.append(link);
+    }
+    picker.append(trigger, options);
+    return picker;
+  }
+  function buildCard(center) {
+    const card = el('article', 'center-card');
+    const top = el('div', 'center-top');
+    const ident = el('div', 'center-ident');
+    if (center.city !== 'Город не указан') {
+      ident.append(makeAddressPicker(center.city));
+    } else {
+      ident.append(el('p', 'center-city', center.city));
+    }
+    ident.append(el('h3', 'center-name', center.name));
+    top.append(ident);
+    if (center.url) {
+      const site = el('a', 'center-site', 'Сайт ↗');
+      site.href = center.url; site.target = '_blank'; site.rel = 'noopener noreferrer';
+      site.setAttribute('aria-label', `Официальный сайт: ${center.name} (новая вкладка)`);
+      top.append(site);
+    }
+    card.append(top);
+    const grid = el('div', 'blood-grid');
+    grid.setAttribute('role', 'list'); grid.setAttribute('aria-label', 'Статусы групп крови');
+    for (const group of GROUPS) {
+      const status = color(center.byGroup.get(group)?.color);
+      const meta = SIGNALS[status];
+      const cell = el('div', `blood-cell ${status}${ui.group.value === group ? ' selected' : ''}`);
+      cell.setAttribute('role', 'listitem'); cell.setAttribute('aria-label', `${group}: ${meta.label}`); cell.title = `${group}: ${meta.label}`;
+      const dot = el('i', `dot ${status}`); dot.setAttribute('aria-hidden', 'true');
+      cell.append(el('span', '', group), dot, el('span', 'signal-text', meta.short));
+      grid.append(cell);
+    }
+    card.append(grid);
+    if (center.error) card.append(el('p', 'card-warning', `Ошибка получения данных: ${center.error}.${center.retained ? ' Показаны последние доступные статусы.' : ''}`));
+    if (center.checkedAt !== null && Date.now() - center.checkedAt > STALE_THRESHOLD_MS) card.append(el('p', 'card-warning', 'Последняя проверка была более 12 часов назад — данные могли устареть'));
+    const foot = el('div', 'center-foot');
+    foot.append(el('span', '', 'Последняя проверка'));
+    const date = el(center.checkedAt === null ? 'strong' : 'time', '', dateLabel(center.checkedAt));
+    if (center.checkedAt !== null) date.dateTime = new Date(center.checkedAt).toISOString();
+    foot.append(date); card.append(foot);
+    return card;
+  }
+  function empty(title, detail) {
+    const node = el('div', 'empty-state');
+    node.append(el('strong', '', title), el('p', '', detail));
+    return node;
+  }
+  function render() {
+    summary();
+    if (!hasData && !globalError) return;
+    const shown = filtered();
+    ui.count.textContent = hasData ? `Найдено: ${shown.length} из ${centers.length}` : '—';
+    if (!hasData) ui.list.replaceChildren(empty('Данные недоступны', 'Следующая попытка выполняется автоматически.'));
+    else if (!centers.length) ui.list.replaceChildren(empty('Центров пока нет', 'API вернул пустой список донорских центров.'));
+    else if (!shown.length) ui.list.replaceChildren(empty('Ничего не найдено', 'Измените поисковый запрос или сбросьте фильтры.'));
+    else {
+      const fragment = document.createDocumentFragment();
+      shown.forEach(center => fragment.append(buildCard(center)));
+      ui.list.replaceChildren(fragment);
+    }
+  }
+  function setTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    $('theme-label').textContent = theme === 'dark' ? 'Тёмная' : 'Светлая';
+    $('theme').setAttribute('aria-label', theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему');
+    try { localStorage.setItem('donor-monitor-theme', theme); } catch { /* storage may be blocked */ }
+  }
+  let storedTheme = null;
+  try { storedTheme = localStorage.getItem('donor-monitor-theme'); } catch { /* storage may be blocked */ }
+  setTheme(storedTheme === 'light' ? 'light' : 'dark');
+  $('theme').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+  ui.filters.addEventListener('submit', event => event.preventDefault());
+  ui.search.addEventListener('input', render);
+  for (const field of [ui.group, ui.color, ui.sort]) field.addEventListener('change', render);
+  ui.filters.addEventListener('reset', event => {
     event.preventDefault();
-    ui.search.focus();
+    ui.search.value = ''; ui.group.value = ''; ui.color.value = ''; ui.sort.value = 'name'; render();
+  });
+  function scheduleRefresh() {
+    clearTimeout(refreshTimer);
+    if (document.hidden || inFlight) return;
+    const remaining = lastRequestAt === null ? 0 : REFRESH_INTERVAL_MS - (Date.now() - lastRequestAt);
+    if (remaining <= 0) void update();
+    else refreshTimer = setTimeout(scheduleRefresh, remaining);
   }
-  if (event.key === "Escape" && target === ui.search) ui.search.blur();
-});
-ui.search.addEventListener("input", e => { state.search = e.target.value.trim(); renderCards(); });
-ui.group.addEventListener("change", e => { state.group = e.target.value; renderCards(); });
-ui.color.addEventListener("change", e => { state.color = e.target.value; renderCards(); });
-ui.sort.addEventListener("change", e => { state.sort = e.target.value; renderCards(); });
-ui.reset.addEventListener("click", () => {
-  state.search = ""; state.group = "all"; state.color = "all"; state.sort = "name";
-  ui.search.value = ""; ui.group.value = "all"; ui.color.value = "all"; ui.sort.value = "name";
-  renderCards();
-});
-if (ui.refresh) ui.refresh.addEventListener("click", () => loadData(true));
-
-document.addEventListener("click", event => {
-  const button = event.target.closest?.("button");
-  if (!button || button.disabled || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const rect = button.getBoundingClientRect();
-  const size = Math.max(rect.width, rect.height) * 2;
-  const ripple = el("span", "button-ripple");
-  ripple.setAttribute("aria-hidden", "true");
-  const x = event.detail ? event.clientX - rect.left : rect.width/2;
-  const y = event.detail ? event.clientY - rect.top : rect.height/2;
-  Object.assign(ripple.style, {width: size+"px", height: size+"px", left: x+"px", top: y+"px"});
-  button.append(ripple);
-  ripple.addEventListener("animationend", () => ripple.remove(), {once:true});
-  setTimeout(() => ripple.remove(), 750);
-}, true);
-
-renderCards();
-loadData();
-// Перезапрашиваем данные только пока вкладка открыта и не выполняется другой запрос.
-setInterval(() => { if (!document.hidden) loadData(); }, REFRESH_INTERVAL_MS);
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && state.lastFetch && Date.now() - state.lastFetch.getTime() > REFRESH_INTERVAL_MS) loadData();
-});
-// Обновляем надписи «... минут назад» без сетевых запросов.
-setInterval(() => { if (state.initialized && !state.refreshing) renderCards(); }, 30_000);
+  document.addEventListener('visibilitychange', scheduleRefresh);
+  document.addEventListener('click', event => {
+    for (const picker of document.querySelectorAll('.map-picker[open]')) {
+      if (!picker.contains(event.target)) picker.open = false;
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    for (const picker of document.querySelectorAll('.map-picker[open]')) {
+      picker.open = false;
+      picker.querySelector('summary')?.focus();
+    }
+  });
+  void update();
+})();
