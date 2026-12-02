@@ -1,0 +1,41 @@
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: donor
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set password in .env}
+      POSTGRES_DB: donor_monitor
+
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./migrations/compose_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U donor -d donor_monitor"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      network: host
+
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:8989:8989"
+
+    environment:
+      DATABASE_URL: "postgres://donor:${POSTGRES_PASSWORD}@db:5432/donor_monitor?sslmode=disable"
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+

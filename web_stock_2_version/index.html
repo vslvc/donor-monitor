@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121212">
+  <meta name="description" content="Donor Monitor — донорские светофоры Санкт-Петербурга в одном месте.">
+  <title>Donor Monitor — донорские светофоры</title>
+  <script>try { const theme = localStorage.getItem('donor-monitor-theme'); if (['light','dark'].includes(theme)) document.documentElement.dataset.theme = theme; } catch {}</script>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#centers">К списку центров</a>
+  <div class="site-wrap">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Donor Monitor — главная">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 16 16" shape-rendering="crispEdges" fill="currentColor"><path d="M7 1h2v2h2v3h2v3h1v3h-2v2H4v-2H2V9h1V6h2V3h2z"/><path d="M5 9h2v3H5z" fill="var(--bg)"/></svg></span>
+        <span class="brand-name">Donor Monitor</span>
+      </a>
+      <div class="topbar-right">
+        <div class="connection" id="connectionStatus" role="status" aria-live="polite" data-state="loading"><span class="connection-dot" aria-hidden="true"></span><span id="connectionText">Подключаемся</span></div>
+        <button type="button" class="icon-button" id="themeButton" aria-label="Включить светлую тему" title="Переключить тему">
+          <svg class="theme-icon theme-icon--moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z"/></svg>
+          <svg class="theme-icon theme-icon--sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+        </button>
+      </div>
+      <div class="legend" aria-label="Что означают цвета донорского светофора">
+        <div class="legend-item"><i class="legend-dot legend-dot--red" aria-hidden="true"></i><div><strong>Красный</strong><span>Высокая потребность — кровь нужна в первую очередь.</span></div></div>
+        <div class="legend-item"><i class="legend-dot legend-dot--yellow" aria-hidden="true"></i><div><strong>Жёлтый</strong><span>Есть потребность — желательно пополнить запасы.</span></div></div>
+        <div class="legend-item"><i class="legend-dot legend-dot--green" aria-hidden="true"></i><div><strong>Зелёный</strong><span>Запас достаточный — с визитом можно повременить.</span></div></div>
+      </div>
+    </header>
+    <main>
+      <section class="hero" aria-labelledby="pageTitle">
+        <div class="hero-main">
+          <div class="eyebrow">Санкт-Петербург</div>
+          <h1 id="pageTitle">Донорские светофоры</h1>
+          <p class="hero-description">Актуальные статусы групп крови в донорских центрах города.</p>
+        </div>
+      </section>
+      <section class="metrics" aria-label="Общая статистика">
+        <div class="metric"><div class="metric-label">Центров</div><div class="metric-value" id="metricCenters">—</div><div class="metric-detail">В мониторинге</div></div>
+        <div class="metric"><div class="metric-label">Статусов</div><div class="metric-value" id="metricStatuses">—</div><div class="metric-detail">Последние проверки</div></div>
+        <div class="metric metric--red"><div class="metric-label">Красных сигналов</div><div class="metric-value" id="metricRed">—</div><div class="metric-detail">По данным источников</div></div>
+        <div class="metric"><div class="metric-label">Последняя проверка</div><div class="metric-value metric-value--time" id="metricUpdated">—</div><div class="metric-detail" id="metricUpdatedDate">МСК</div></div>
+      </section>
+      <section class="directory" id="centers" aria-labelledby="directoryTitle">
+        <div class="section-heading">
+          <div><h2 id="directoryTitle">Центры крови <span class="section-count" id="resultCount">—</span></h2></div>
+          <button type="button" id="refreshButton" class="refresh-button"><svg class="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 5v7h-7M4 19v-7h7"/><path d="M5.7 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.3-3"/></svg><span>Обновить</span></button>
+        </div>
+        <div class="filters-panel">
+          <label class="filter-field filter-field--search" for="searchInput"><span class="filter-label">Поиск</span><span class="field-body"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.4"/><path d="m16 16 4.5 4.5"/></svg><input id="searchInput" type="search" placeholder="Название или город..." autocomplete="off" aria-keyshortcuts="/"><kbd class="search-key" aria-hidden="true">/</kbd></span></label>
+          <div class="filter-scroll" aria-label="Фильтры и сортировка">
+          <label class="filter-field" for="groupFilter"><span class="filter-label">Группа крови</span><span class="field-body"><select id="groupFilter"><option value="all">Все группы</option><option>0+</option><option>0-</option><option>A+</option><option>A-</option><option>B+</option><option>B-</option><option>AB+</option><option>AB-</option></select><span class="select-chevron" aria-hidden="true">⌄</span></span></label>
+          <label class="filter-field" for="colorFilter"><span class="filter-label">Цвет сигнала</span><span class="field-body"><select id="colorFilter"><option value="all">Все цвета</option><option value="red">Красный</option><option value="yellow">Жёлтый</option><option value="green">Зелёный</option></select><span class="select-chevron" aria-hidden="true">⌄</span></span></label>
+          <label class="filter-field filter-field--sort" for="sortFilter"><span class="filter-label">Сортировка</span><span class="field-body"><select id="sortFilter"><option value="name">По названию</option><option value="latest">По обновлению</option></select><span class="select-chevron" aria-hidden="true">⌄</span></span></label>
+          <button type="button" id="resetFilters" class="reset-button" title="Сбросить фильтры">Сбросить <span aria-hidden="true">×</span></button>
+          </div>
+        </div>
+        <div class="directory-meta"><span class="auto-refresh-text"><span class="pulse-marker" aria-hidden="true"></span> Обновление каждые 60 сек.</span></div>
+        <div class="cards" id="centersGrid" aria-live="polite" aria-busy="true"></div>
+      </section>
+    </main>
+    <footer class="footer"><div class="footer-brand">Donor Monitor</div><p>Данные из открытых источников. Перед посещением уточняйте актуальные условия на сайте центра.</p></footer>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

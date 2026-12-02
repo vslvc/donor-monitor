@@ -28,15 +28,15 @@ func updateAllCenters(
 	repo *repository.PostgresRepository,
 ) error{
 
-	if err := ctx.Err(); err != nil{  // проверка контекста на отмену
+	if err := ctx.Err(); err != nil{  
 		return err
 	}
 	
 	configs := []centerConfig{
-		{"ЦКЛО", "Saint-P", "https://yadonor.ru/reserve/spk1558"},
-		{"ALMAZOV", "Saint-P", "https://yadonor.ru/reserve/spk1810"},
-		{"bloodspb26", "Saint-P", "https://yadonor.ru/reserve/spk1048"},
-		{"yadonor", "Saint-P", "https://yadonor.ru/reserve/yadonorspb"},	
+		{"Центр крови Ленинградской области", "Санкт-Петербург", "https://yadonor.ru/reserve/spk1558"},
+		{"ФГБУ «НМИЦ им. В. А. Алмазова»", "Санкт-Петербург", "https://yadonor.ru/reserve/spk1810"},
+		{"СПб ГБУЗ Городская Больница №26", "Санкт-Петербург", "https://yadonor.ru/reserve/spk1048"},
+		{"yadonor", "Санкт-Петербург", "https://yadonor.ru/reserve/yadonorspb"},	
 	}
 
 	// Канал с заданиями для работников.
